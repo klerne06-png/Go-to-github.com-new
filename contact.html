@@ -133,7 +133,15 @@
               </label>
             </div>
 
-            <button type="submit" class="btn btn-shakin btn-lg" style="width:100%;justify-content:center">
+            <!-- Anti-spam: hidden from people, bots fill it in -->
+            <div style="position:absolute;left:-9999px" aria-hidden="true">
+              <label for="website-field">Leave this empty</label>
+              <input type="text" id="website-field" name="website" tabindex="-1" autocomplete="off">
+            </div>
+
+            <div id="form-error" style="display:none;color:#c0392b;font-weight:600;margin-bottom:12px"></div>
+
+            <button type="submit" id="contact-submit" class="btn btn-shakin btn-lg" style="width:100%;justify-content:center">
               Send Message
             </button>
           </form>
@@ -146,10 +154,9 @@
             <div class="contact-info-item">
               <div class="icon">&#128172;</div>
               <div>
-                <strong>Facebook Messenger</strong><br>
+                <strong>Facebook</strong><br>
                 <a href="https://www.facebook.com/profile.php?id=61550268173974" target="_blank" rel="noopener" style="color:var(--shakin-secondary)">What's Shakin' Facebook</a><br>
                 <a href="https://www.facebook.com/profile.php?id=61587524812366" target="_blank" rel="noopener" style="color:var(--shakin-secondary)">What's Brewin' Facebook</a>
-                <br><span style="font-size:0.8rem;color:var(--text-light)">Fastest response!</span>
               </div>
             </div>
             <div class="contact-info-item">
@@ -334,50 +341,51 @@
         eventTypes.includes(this.value) ? 'block' : 'none';
     });
 
-    // Handle form submission
-    function handleContactSubmit(e) {
+    // Handle form submission — sends the inquiry straight to our system, which emails
+    // and texts it to us. (No Facebook Messenger hand-off.)
+    var INQUIRY_URL = 'https://whats-shakin-pos-production.up.railway.app/inquiry';
+    async function handleContactSubmit(e) {
       e.preventDefault();
-      const form = e.target;
-      const data = new FormData(form);
-
-      // Build a readable summary for mailto fallback
-      const name = data.get('first-name') + ' ' + data.get('last-name');
-      const email = data.get('email');
-      const phone = data.get('phone') || 'Not provided';
-      const type = data.get('inquiry-type');
-      const message = data.get('message');
-
-      let body = 'Name: ' + name + '\n' +
-        'Email: ' + email + '\n' +
-        'Phone: ' + phone + '\n' +
-        'Inquiry Type: ' + type + '\n';
-
-      if (data.get('event-date')) body += 'Event Date: ' + data.get('event-date') + '\n';
-      if (data.get('event-time')) body += 'Event Time: ' + data.get('event-time') + '\n';
-      if (data.get('event-location')) body += 'Location: ' + data.get('event-location') + '\n';
-      if (data.get('guest-count')) body += 'Guest Count: ' + data.get('guest-count') + '\n';
-      if (data.get('which-truck')) body += 'Truck(s): ' + data.get('which-truck') + '\n';
-
-      body += '\nMessage:\n' + message;
-
-      // Show success and offer to send via Facebook
-      const modal = document.createElement('div');
-      modal.className = 'modal-overlay open';
-      modal.innerHTML = '<div class="modal" style="position:relative">' +
-        '<button class="modal-close" onclick="this.closest(\'.modal-overlay\').remove()">&times;</button>' +
-        '<div style="text-align:center;margin-bottom:20px"><div style="font-size:3rem;margin-bottom:8px">&#9989;</div>' +
-        '<h3>Message Ready!</h3></div>' +
-        '<p style="color:var(--text-light);margin-bottom:20px;text-align:center">Send your inquiry through one of these channels and we\'ll get back to you ASAP:</p>' +
-        '<div style="display:flex;flex-direction:column;gap:12px">' +
-        '<a href="https://www.facebook.com/profile.php?id=61550268173974" target="_blank" rel="noopener" class="btn btn-shakin" style="justify-content:center;width:100%">Message on Facebook (Fastest!)</a>' +
-        '</div>' +
-        '<div style="margin-top:20px;padding:16px;background:var(--bg);border-radius:var(--radius);font-size:0.85rem">' +
-        '<strong>Your inquiry details (copy & paste):</strong><br><pre style="white-space:pre-wrap;margin-top:8px;font-family:inherit;color:var(--text-light)">' + body + '</pre></div>' +
-        '</div>';
-      document.body.appendChild(modal);
-      modal.addEventListener('click', function(ev) { if (ev.target === modal) modal.remove(); });
-
-      form.reset();
+      var form = e.target;
+      var data = new FormData(form);
+      var btn = document.getElementById('contact-submit');
+      var err = document.getElementById('form-error');
+      err.style.display = 'none';
+      var payload = {
+        first_name: data.get('first-name'), last_name: data.get('last-name'),
+        email: data.get('email'), phone: data.get('phone'),
+        inquiry_type: data.get('inquiry-type'),
+        event_date: data.get('event-date'), event_time: data.get('event-time'),
+        event_location: data.get('event-location'), guest_count: data.get('guest-count'),
+        which_truck: data.get('which-truck'),
+        message: data.get('message'),
+        newsletter: !!data.get('newsletter'),
+        website: data.get('website')
+      };
+      btn.disabled = true; var orig = btn.textContent; btn.textContent = 'Sending…';
+      try {
+        var res = await fetch(INQUIRY_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        var out = {}; try { out = await res.json(); } catch (x) {}
+        if (!res.ok) throw new Error(out.error || 'Something went wrong. Please try again.');
+        var first = String(payload.first_name || '').trim();
+        var modal = document.createElement('div');
+        modal.className = 'modal-overlay open';
+        modal.innerHTML = '<div class="modal" style="position:relative;text-align:center">' +
+          '<button class="modal-close" onclick="this.closest(\'.modal-overlay\').remove()">&times;</button>' +
+          '<div style="font-size:3rem;margin-bottom:8px">&#9989;</div>' +
+          '<h3>Thank you' + (first ? ', ' + first.replace(/[<>&"]/g, '') : '') + '!</h3>' +
+          '<p style="color:var(--text-light);margin-top:12px">We received your message and will get back to you as soon as possible, usually within 1–2 business days.</p>' +
+          '</div>';
+        document.body.appendChild(modal);
+        modal.addEventListener('click', function(ev) { if (ev.target === modal) modal.remove(); });
+        form.reset();
+        document.getElementById('event-fields').style.display = 'none';
+      } catch (x) {
+        err.textContent = (x && x.message && x.message !== 'Failed to fetch') ? x.message : "We couldn't send your message right now. Please try again in a moment.";
+        err.style.display = 'block';
+      } finally {
+        btn.disabled = false; btn.textContent = orig;
+      }
     }
 
     // Auto-scroll to booking section if hash present
